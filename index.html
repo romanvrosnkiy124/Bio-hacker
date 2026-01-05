@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>Biohacker Protocol</title>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        /* СТИЛИ БИОХАКЕРА (Строгий, чистый стиль) */
+        :root { 
+            --bg-color: #ffffff; 
+            --card-bg: #f7f9fc; 
+            --text-main: #1a1a1a; 
+            --text-secondary: #8e8e93; 
+            --accent-green: #34c759; /* Цвет здоровья/успеха */
+            --accent-blue: #007aff; 
+            --danger: #ff3b30;
+        }
+        
+        body { 
+            font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif; 
+            background-color: var(--bg-color); 
+            color: var(--text-main); 
+            margin: 0; 
+            padding: 10px 0 40px 0; 
+            -webkit-user-select: none; 
+            -webkit-tap-highlight-color: transparent; 
+        }
+        
+        .container { padding: 0 16px; }
+        .card { 
+            background: var(--card-bg); 
+            border-radius: 16px; 
+            padding: 18px; 
+            margin-bottom: 12px; 
+            border: 1px solid rgba(0,0,0,0.05);
+        }
+        
+        /* Круговой прогресс */
+        .calories-grid { display: flex; align-items: center; gap: 20px; }
+        .progress-circle { position: relative; width: 100px; height: 100px; flex-shrink: 0; }
+        .progress-circle svg { transform: rotate(-90deg); width: 100%; height: 100%; }
+        .progress-circle .bg { fill: none; stroke: #e0e0e0; stroke-width: 8; }
+        .progress-circle .meter { 
+            fill: none; 
+            stroke: var(--accent-green); 
+            stroke-width: 8; 
+            stroke-linecap: round; 
+            stroke-dasharray: 251; 
+            stroke-dashoffset: 251; 
+            transition: stroke-dashoffset 1s ease-out; 
+        }
+        .circle-text { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); text-align: center; }
+        .circle-text .val { font-size: 18px; font-weight: 800; }
+        .circle-text .label { font-size: 10px; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.5px; }
+
+        .user-block h2 { margin: 0; font-size: 18px; font-weight: 700; }
+        .user-block p { margin: 4px 0 0 0; font-size: 13px; color: var(--text-secondary); }
+        
+        /* Кнопка сканирования */
+        .scan-btn { 
+            display: flex; align-items: center; justify-content: center; gap: 8px; 
+            width: 100%; padding: 14px; 
+            background: #000000; color: white; /* Черный цвет для строгости */
+            border-radius: 14px; border: none; 
+            font-size: 16px; font-weight: 600; 
+            margin-bottom: 12px; cursor: pointer; 
+        }
+        .scan-btn:active { opacity: 0.8; }
+        
+        /* Вода */
+        .water-header { display: flex; justify-content: space-between; margin-bottom: 10px; align-items: center; }
+        .water-buttons { display: flex; gap: 8px; }
+        .btn-water { 
+            flex: 1; padding: 10px; border-radius: 10px; border: none; 
+            background: #e3f2fd; color: var(--accent-blue); 
+            font-weight: 600; font-size: 14px; cursor: pointer; 
+        }
+        
+        /* График веса */
+        .chart-container { width: 100%; height: 160px; margin-top: 10px; }
+        .btn-weight-update { 
+            width: 100%; padding: 10px; margin-top: 10px; 
+            background: #ffffff; border: 1px solid #ddd; color: var(--text-main); 
+            border-radius: 10px; font-size: 14px; font-weight: 500; 
+        }
+        
+        /* Список еды */
+        .section-title { font-weight: 700; font-size: 15px; margin-bottom: 10px; text-transform: uppercase; color: var(--text-secondary); letter-spacing: 0.5px; }
+        .food-item { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid rgba(0,0,0,0.05); align-items: center; }
+        .food-item:last-child { border-bottom: none; }
+        .food-name { font-weight: 500; font-size: 15px; }
+        .food-kcal { color: var(--text-secondary); font-size: 13px; font-family: monospace; }
+        
+        /* Modal */
+        .modal { display: none; position: fixed; z-index: 1000; left: 0; top: 0; width: 100%; height: 100%; background-color: rgba(0,0,0,0.5); align-items: center; justify-content: center; backdrop-filter: blur(3px); }
+        .modal-content { background-color: #fff; padding: 25px; border-radius: 20px; width: 80%; max-width: 280px; text-align: center; }
+        .modal input { width: 100%; padding: 15px; font-size: 28px; text-align: center; border: none; border-bottom: 2px solid var(--accent-green); margin-bottom: 20px; outline: none; background: transparent; }
+        .btn-save { background: var(--accent-green); color: #fff; width: 100%; padding: 12px; border-radius: 12px; border: none; font-weight: 600; font-size: 16px; }
+
+        /* Error Screen */
+        #error-screen { display: none; padding: 40px; text-align: center; color: var(--text-secondary); }
+    </style>
+</head>
+<body>
+
+    <div id="error-screen">
+        <h3>Запуск только через Telegram</h3>
+        <p>Откройте бота и нажмите кнопку меню.</p>
+    </div>
+
+    <div id="main-content">
+        <div class="container">
+            <!-- Header / Calories -->
+            <div class="card">
+                <div class="calories-grid">
+                    <div class="progress-circle">
+                        <svg width="100" height="100">
+                            <circle class="bg" cx="50" cy="50" r="40"></circle>
+                            <circle id="circle-progress" class="meter" cx="50" cy="50" r="40"></circle>
+                        </svg>
+                        <div class="circle-text">
+                            <div class="val" id="current-cal">0</div>
+                            <div class="label">ККАЛ</div>
+                        </div>
+                    </div>
+                    <div class="user-block">
+                        <h2 id="username">User</h2>
+                        <p>Протокол питания: Активен</p>
+                        <p id="cal-details" style="font-size: 11px; margin-top:2px;">Лимит: 2000 ккал</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Action -->
+            <button class="scan-btn" onclick="triggerScan()">
+                📷 Сканировать еду
+            </button>
+
+            <!-- Water -->
+            <div class="card">
+                <div class="water-header">
+                    <div class="section-title" style="margin:0">💧 Гидратация</div>
+                    <div style="font-weight: 700; font-size: 16px; color: var(--accent-blue);" id="water-val">0 мл</div>
+                </div>
+                <div class="water-buttons">
+                    <button class="btn-water" onclick="addWater(250)">+250 мл</button>
+                    <button class="btn-water" onclick="addWater(500)">+500 мл</button>
+                </div>
+            </div>
+
+            <!-- Weight -->
+            <div class="card">
+                <div class="water-header">
+                    <div class="section-title" style="margin:0">⚖️ Динамика веса</div>
+                    <div style="font-weight: 700; font-size: 16px;" id="current-weight">--</div>
+                </div>
+                <div class="chart-container"><canvas id="weightChart"></canvas></div>
+                <button class="btn-weight-update" onclick="openWeightModal()">Внести замеры</button>
+            </div>
+
+            <!-- Food Log -->
+            <div class="card">
+                <div class="section-title">Сегодняшний рацион</div>
+                <div id="food-list-container">
+                    <div style="text-align:center; color: #ccc; font-size: 13px; padding: 10px;">Нет записей</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Popup Modal -->
+        <div id="weightModal" class="modal">
+            <div class="modal-content">
+                <h3 style="margin-top:0">Текущий вес</h3>
+                <input type="number" id="weightInput" placeholder="00.0" step="0.1" inputmode="decimal">
+                <button class="btn-save" onclick="saveWeight()">Сохранить</button>
+                <div style="margin-top:15px; color:#888; font-size:14px; cursor:pointer;" onclick="closeModal()">Отмена</div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const tg = window.Telegram.WebApp;
+        tg.expand(); // На весь экран
+        
+        // Получаем параметры из URL (которые передал Python)
+        const params = new URLSearchParams(window.location.search);
+        
+        // Проверка запуска (если нет параметров, показываем ошибку)
+        if (!params.has('cals')) {
+            document.getElementById('main-content').style.display = 'none';
+            document.getElementById('error-screen').style.display = 'block';
+        }
+
+        // 1. ПАРСИНГ ДАННЫХ
+        const name = params.get('name') || 'Биохакер';
+        const cals = parseInt(params.get('cals')) || 0;
+        const water = parseInt(params.get('water')) || 0;
+        const maxCals = parseInt(params.get('max_cals')) || 2000;
+        
+        let weightHistory = [];
+        let mealsHistory = [];
+        try {
+            weightHistory = JSON.parse(decodeURIComponent(params.get('weights') || '[]'));
+            mealsHistory = JSON.parse(decodeURIComponent(params.get('meals') || '[]'));
+        } catch (e) { console.error("Error parsing JSON", e); }
+
+        // 2. ЗАПОЛНЕНИЕ ИНТЕРФЕЙСА
+        document.getElementById('username').innerText = name;
+        document.getElementById('current-cal').innerText = cals;
+        document.getElementById('cal-details').innerText = `Цель: ${maxCals} ккал`;
+        document.getElementById('water-val').innerText = water + " мл";
+
+        // Прогресс бар (круг)
+        setTimeout(() => {
+            const circle = document.getElementById('circle-progress');
+            const radius = 40; 
+            const circumference = 2 * Math.PI * radius; // ~251
+            const percent = Math.min(cals / maxCals, 1);
+            const offset = circumference - (percent * circumference);
+            circle.style.strokeDashoffset = offset;
+            
+            // Если перебор калорий - красим в красный
+            if (cals > maxCals) circle.style.stroke = '#ff3b30';
+        }, 100);
+
+        // Вес
+        if (weightHistory.length > 0) {
+            const lastW = weightHistory[weightHistory.length - 1].w;
+            document.getElementById('current-weight').innerText = lastW + " кг";
+        }
+
+        // График (Chart.js)
+        if (weightHistory.length > 0) {
+            const ctx = document.getElementById('weightChart').getContext('2d');
+            new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: weightHistory.map(w => w.d),
+                    datasets: [{
+                        data: weightHistory.map(w => w.w),
+                        borderColor: '#1a1a1a', // Черная линия
+                        borderWidth: 2,
+                        pointBackgroundColor: '#fff',
+                        pointBorderColor: '#1a1a1a',
+                        pointRadius: 4,
+                        tension: 0.3,
+                        fill: false
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { display: false } },
+                    scales: {
+                        x: { display: false }, // Скрываем даты для чистоты
+                        y: { 
+                            display: true, 
+                            border: { display: false },
+                            grid: { color: '#f0f0f0' },
+                            ticks: { font: {size: 10} }
+                        }
+                    },
+                    layout: { padding: 5 }
+                }
+            });
+        }
+
+        // Список еды
+        const listContainer = document.getElementById('food-list-container');
+        if (mealsHistory.length > 0) {
+            listContainer.innerHTML = '';
+            mealsHistory.forEach(item => {
+                const div = document.createElement('div');
+                div.className = 'food-item';
+                div.innerHTML = `
+                    <div class="food-name">${item.n}</div>
+                    <div class="food-kcal">${item.c} ккал</div>
+                `;
+                listContainer.appendChild(div);
+            });
+        }
+
+        // 3. ФУНКЦИИ ВЗАИМОДЕЙСТВИЯ С БОТОМ
+        
+        // Сканирование
+        function triggerScan() {
+            tg.HapticFeedback.impactOccurred('medium');
+            tg.sendData("scan_food"); 
+            tg.close(); // Закрываем окно, чтобы пользователь сразу мог кинуть фото
+        }
+
+        // Вода
+        function addWater(amount) {
+            tg.HapticFeedback.impactOccurred('light');
+            tg.sendData(`add_water_${amount}`);
+            
+            // Мгновенное обновление UI без перезагрузки
+            let current = parseInt(document.getElementById('water-val').innerText);
+            document.getElementById('water-val').innerText = (current + amount) + " мл";
+        }
+
+        // Вес (Модалка)
+        const modal = document.getElementById('weightModal');
+        const weightInput = document.getElementById('weightInput');
+        
+        function openWeightModal() { modal.style.display = 'flex'; weightInput.focus(); }
+        function closeModal() { modal.style.display = 'none'; }
+        
+        function saveWeight() {
+            const val = weightInput.value.replace(',', '.'); // Заменяем запятую на точку
+            if (val && !isNaN(val)) { 
+                tg.sendData(`save_weight_${val}`); 
+                closeModal();
+            } else { 
+                tg.showAlert("Введите корректное число"); 
+            }
+        }
+        
+        // Закрытие модалки по клику вне окна
+        window.onclick = function(event) { if (event.target == modal) closeModal(); }
+
+    </script>
+</body>
+</html>
